@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>My Workout Tracker</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+  font-family: Arial, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #101010;
+  color: white;
+  text-align: center;
+}
+
+header {
+  background: #1d1d1d;
+  padding: 20px;
+}
+
+h1 {
+  margin: 0;
+}
+
+button {
+  border: 0;
+  border-radius: 12px;
+  padding: 13px 18px;
+  margin: 6px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.add {
+  background: #20c77a;
+  color: white;
+}
+
+.workout {
+  background: #292929;
+  color: white;
+  width: 90%;
+  max-width: 500px;
+  text-align: left;
+}
+
+.delete {
+  background: #e53935;
+  color: white;
+  float: right;
+  padding: 7px 10px;
+}
+
+#workoutList {
+  padding: 15px;
+}
+
+#cameraArea {
+  display: none;
+}
+
+.cameraBox {
+  position: relative;
+  width: 95%;
+  max-width: 800px;
+  margin: auto;
+  border-radius: 15px;
+  overflow: hidden;
+  background: black;
+}
+
+video {
+  width: 100%;
+  display: block;
+  transform: scaleX(-1);
+}
+
+canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  transform: scaleX(-1);
+}
+
+#counter {
+  font-size: 70px;
+  font-weight: bold;
+}
+
+#status {
+  font-size: 20px;
+  margin: 10px;
+}
+
+#workoutTitle {
+  font-size: 25px;
+  margin-top: 15px;
+}
+
+#goal {
+  font-size: 18px;
+}
+
+input {
+  width: 90%;
+  max-width: 400px;
+  padding: 14px;
+  margin: 7px;
+  border-radius: 10px;
+  border: none;
+  font-size: 16px;
+}
+
+#addBox {
+  display: none;
+  background: #1e1e1e;
+  padding: 20px;
+  margin: 15px auto;
+  max-width: 500px;
+  border-radius: 15px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>🏋️ My Workout Tracker</h1>
+</header>
+
+<button class="add" onclick="showAddWorkout()">
+  ➕ Add Workout
+</button>
+
+<div id="addBox">
+
+  <h2>Add Workout</h2>
+
+  <input
+    id="nameInput"
+    type="text"
+    placeholder="Workout name (example: Pull-Ups)"
+  >
+
+  <input
+    id="goalInput"
+    type="number"
+    min="1"
+    placeholder="Goal (example: 10)"
+  >
+
+  <br>
+
+  <button class="add" onclick="addWorkout()">
+    Add
+  </button>
+
+  <button onclick="hideAddWorkout()">
+    Cancel
+  </button>
+
+</div>
+
+<div id="workoutList"></div>
+
+<div id="cameraArea">
+
+  <div id="workoutTitle"></div>
+  <div id="goal"></div>
+
+  <div id="counter">0</div>
+
+  <div id="status">
+    Camera not started
+  </div>
+
+  <div class="cameraBox">
+
+    <video id="video" autoplay playsinline></video>
+
+    <canvas id="canvas"></canvas>
+
+  </div>
+
+  <button class="add" onclick="startCamera()">
+    📷 Start Camera
+  </button>
+
+  <button onclick="stopCamera()">
+    ⛔ Stop
+  </button>
+
+  <button onclick="finishWorkout()">
+    ✅ Finish Workout
+  </button>
+
+</div>
+
+
+<script>
+
+let workouts =
+  JSON.parse(localStorage.getItem("workouts")) || [];
+
+let selectedWorkout = null;
+
+let camera = null;
+
+let position = "down";
+
+const video =
+  document.getElementById("video");
+
+const canvas =
+  document.getElementById("canvas");
+
+const ctx =
+  canvas.getContext("2d");
+
+const counter =
+  document.getElementById("counter");
+
+const status =
+  document.getElementById("status");
+
+
+// ============================
+// SAVE WORKOUTS
+// ============================
+
+function saveWorkouts() {
+
+  localStorage.setItem(
+    "workouts",
+    JSON.stringify(workouts)
+  );
+
+}
+
+
+// ============================
+// SHOW WORKOUTS
+// ============================
+
+function displayWorkouts() {
+
+  const list =
+    document.getElementById("workoutList");
+
+  list.innerHTML = "";
+
+  if (workouts.length === 0) {
+
+    list.innerHTML =
+      "<p>No workouts yet. Add one!</p>";
+
+    return;
+
+  }
+
+  workouts.forEach((workout, index) => {
+
+    const button =
+      document.createElement("button");
+
+    button.className = "workout";
+
+    button.innerHTML = `
+      <strong>💪 ${workout.name}</strong>
+      <br>
+      Done: ${workout.done} / ${workout.goal}
+
+      <button
+        class="delete"
+        onclick="deleteWorkout(event, ${index})">
+        🗑️
+      </button>
+    `;
+
+    button.onclick = function() {
+
+      selectWorkout(index);
+
+    };
+
+    list.appendChild(button);
+
+  });
+
+}
+
+
+// ============================
+// ADD WORKOUT
+// ============================
+
+function showAddWorkout() {
+
+  document.getElementById("addBox")
+    .style.display = "block";
+
+}
+
+function hideAddWorkout() {
+
+  document.getElementById("addBox")
+    .style.display = "none";
+
+}
+
+
+function addWorkout() {
+
+  const name =
+    document.getElementById("nameInput")
+      .value.trim();
+
+  const goal =
+    Number(
+      document.getElementById("goalInput")
+        .value
+    );
+
+  if (!name) {
+
+    alert("Enter a workout name.");
+
+    return;
+
+  }
+
+  if (!goal || goal < 1) {
+
+    alert("Enter a goal.");
+
+    return;
+
+  }
+
+  workouts.push({
+
+    name: name,
+
+    goal: goal,
+
+    done: 0
+
+  });
+
+  saveWorkouts();
+
+  displayWorkouts();
+
+  document.getElementById("nameInput")
+    .value = "";
+
+  document.getElementById("goalInput")
+    .value = "";
+
+  hideAddWorkout();
+
+}
+
+
+// ============================
+// DELETE WORKOUT
+// ============================
+
+function deleteWorkout(event, index) {
+
+  event.stopPropagation();
+
+  workouts.splice(index, 1);
+
+  saveWorkouts();
+
+  displayWorkouts();
+
+}
+
+
+// ============================
+// SELECT WORKOUT
+// ============================
+
+function selectWorkout(index) {
+
+  selectedWorkout = index;
+
+  position = "down";
+
+  const workout =
+    workouts[index];
+
+  document.getElementById(
+    "cameraArea"
+  ).style.display = "block";
+
+  document.getElementById(
+    "workoutTitle"
+  ).textContent =
+    "🏋️ " + workout.name;
+
+  document.getElementById(
+    "goal"
+  ).textContent =
+    "Goal: " + workout.goal;
+
+  counter.textContent =
+    workout.done;
+
+  status.textContent =
+    "Press Start Camera.";
+
+  window.scrollTo({
+
+    top: document.body.scrollHeight,
+
+    behavior: "smooth"
+
+  });
+
+}
+
+
+// ============================
+// ANGLE
+// ============================
+
+function angle(a, b, c) {
+
+  const radians =
+    Math.atan2(
+      c.y - b.y,
+      c.x - b.x
+    )
+    -
+    Math.atan2(
+      a.y - b.y,
+      a.x - b.x
+    );
+
+  let degrees =
+    Math.abs(
+      radians * 180 / Math.PI
+    );
+
+  if (degrees > 180) {
+
+    degrees =
+      360 - degrees;
+
+  }
+
+  return degrees;
+
+}
+
+
+// ============================
+// MEDIAPIPE
+// ============================
+
+const pose = new Pose({
+
+  locateFile: (file) => {
+
+    return `
+    https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}
+    `;
+
+  }
+
+});
+
+
+pose.setOptions({
+
+  modelComplexity: 1,
+
+  smoothLandmarks: true,
+
+  enableSegmentation: false,
+
+  minDetectionConfidence: 0.5,
+
+  minTrackingConfidence: 0.5
+
+});
+
+
+pose.onResults(results => {
+
+  canvas.width =
+    video.videoWidth;
+
+  canvas.height =
+    video.videoHeight;
+
+  ctx.clearRect(
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
+
+
+  if (!results.poseLandmarks) {
+
+    status.textContent =
+      "I can't see your body.";
+
+    return;
+
+  }
+
+
+  drawConnectors(
+
+    ctx,
+
+    results.poseLandmarks,
+
+    POSE_CONNECTIONS,
+
+    {
+      color: "#00ff00",
+      lineWidth: 4
+    }
+
+  );
+
+
+  drawLandmarks(
+
+    ctx,
+
+    results.poseLandmarks,
+
+    {
+      color: "#ff0000",
+      lineWidth: 2
+    }
+
+  );
+
+
+  if (selectedWorkout === null) {
+
+    return;
+
+  }
+
+
+  const workout =
+    workouts[selectedWorkout];
+
+
+  /*
+  PULL-UP DETECTION
+
+  Uses the elbow angle.
+
+  Bent arms = UP
+
+  Straight arms = DOWN
+  */
+
+
+  if (
+    workout.name
+      .toLowerCase()
+      .includes("pull")
+  ) {
+
+    const leftShoulder =
+      results.poseLandmarks[11];
+
+    const leftElbow =
+      results.poseLandmarks[13];
+
+    const leftWrist =
+      results.poseLandmarks[15];
+
+    const rightShoulder =
+      results.poseLandmarks[12];
+
+    const rightElbow =
+      results.poseLandmarks[14];
+
+    const rightWrist =
+      results.poseLandmarks[16];
+
+
+    if (
+      leftShoulder.visibility < 0.5 ||
+      leftElbow.visibility < 0.5 ||
+      leftWrist.visibility < 0.5
+    ) {
+
+      status.textContent =
+        "Make sure your arms are visible.";
+
+      return;
+
+    }
+
+
+    const leftAngle =
+      angle(
+        leftShoulder,
+        leftElbow,
+        leftWrist
+      );
+
+
+    const rightAngle =
+      angle(
+        rightShoulder,
+        rightElbow,
+        rightWrist
+      );
+
+
+    const averageAngle =
+      (leftAngle + rightAngle) / 2;
+
+
+    // UP
+
+    if (
+      averageAngle < 90 &&
+      position === "down"
+    ) {
+
+      position = "up";
+
+      status.textContent =
+        "⬆️ UP!";
+
+    }
+
+
+    // DOWN = REP
+
+    if (
+      averageAngle > 150 &&
+      position === "up"
+    ) {
+
+      position = "down";
+
+      workout.done++;
+
+      saveWorkouts();
+
+      counter.textContent =
+        workout.done;
+
+      displayWorkouts();
+
+      status.textContent =
+        "✅ Rep counted!";
+
+      // Goal reached
+
+      if (
+        workout.done >= workout.goal
+      ) {
+
+        status.textContent =
+          "🎉 GOAL REACHED!";
+
+      }
+
+    }
+
+  }
+
+});
+
+
+// ============================
+// START CAMERA
+// ============================
+
+async function startCamera() {
+
+  if (selectedWorkout === null) {
+
+    alert("Choose a workout first.");
+
+    return;
+
+  }
+
+
+  try {
+
+    camera = new Camera(
+
+      video,
+
+      {
+
+        onFrame: async () => {
+
+          await pose.send({
+
+            image: video
+
+          });
+
+        },
+
+        width: 1280,
+
+        height: 720
+
+      }
+
+    );
+
+
+    camera.start();
+
+
+    status.textContent =
+      "📷 Camera started!";
+
+  }
+
+  catch (error) {
+
+    console.error(error);
+
+    status.textContent =
+      "Camera permission was denied.";
+
+  }
+
+}
+
+
+// ============================
+// STOP CAMERA
+// ============================
+
+function stopCamera() {
+
+  if (camera) {
+
+    camera.stop();
+
+    camera = null;
+
+  }
+
+
+  if (video.srcObject) {
+
+    video.srcObject
+      .getTracks()
+      .forEach(track =>
+        track.stop()
+      );
+
+    video.srcObject = null;
+
+  }
+
+
+  status.textContent =
+    "Camera stopped.";
+
+}
+
+
+// ============================
+// FINISH
+// ============================
+
+function finishWorkout() {
+
+  stopCamera();
+
+  document.getElementById(
+    "cameraArea"
+  ).style.display = "none";
+
+  displayWorkouts();
+
+}
+
+
+// Start
+
+displayWorkouts();
+
+</script>
+
+</body>
+</html>
